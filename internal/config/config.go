@@ -7,23 +7,29 @@ import (
 )
 
 const (
-	DefaultModel          = "gemini-3.8-flash"
-	DefaultEmbeddingModel = "gemini-embedding-2"
+	DefaultModel               = "gemini-3.8-flash"
+	DefaultEmbeddingModel      = "gemini-embedding-2"
+	DefaultSimilarityThreshold = 0.35
+	DefaultSearchLimit         = 20
 )
 
 type Config struct {
-	ShowHelp       bool   `toml:"show_help"`
-	APIKey         string `toml:"api_key"`
-	Model          string `toml:"model"`
-	EmbeddingModel string `toml:"embedding_model"`
+	ShowHelp            bool    `toml:"show_help"`
+	APIKey              string  `toml:"api_key"`
+	Model               string  `toml:"model"`
+	EmbeddingModel      string  `toml:"embedding_model"`
+	SimilarityThreshold float64 `toml:"similarity_threshold"`
+	SearchLimit         int     `toml:"search_limit"`
 }
 
 func DefaultConfig() Config {
 	return Config{
-		ShowHelp:       true,
-		APIKey:         "",
-		Model:          DefaultModel,
-		EmbeddingModel: DefaultEmbeddingModel,
+		ShowHelp:            true,
+		APIKey:              "",
+		Model:               DefaultModel,
+		EmbeddingModel:      DefaultEmbeddingModel,
+		SimilarityThreshold: DefaultSimilarityThreshold,
+		SearchLimit:         DefaultSearchLimit,
 	}
 }
 
@@ -46,6 +52,12 @@ func LoadConfig(filePath string) (Config, error) {
 	}
 	if cfg.EmbeddingModel == "" {
 		cfg.EmbeddingModel = DefaultEmbeddingModel
+	}
+	if cfg.SimilarityThreshold <= 0 {
+		cfg.SimilarityThreshold = DefaultSimilarityThreshold
+	}
+	if cfg.SearchLimit <= 0 {
+		cfg.SearchLimit = DefaultSearchLimit
 	}
 	return cfg, nil
 }

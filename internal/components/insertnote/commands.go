@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/yagnikpt/flashback/internal/app"
 	"github.com/yagnikpt/flashback/internal/contentloaders"
 	"golang.org/x/term"
 )
@@ -20,7 +21,7 @@ type addNoteMsg struct {
 
 func addNoteCmd(m Model, content string) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second*15)
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 
 		var metadata map[string]string
@@ -56,16 +57,9 @@ func addNoteCmd(m Model, content string) tea.Cmd {
 			metadata = _metadata
 			noteType = "text"
 		}
-		var finalContent strings.Builder
-		userInput := fmt.Sprintf("USER INPUT:\n content: %s\n", content)
-		finalContent.WriteString(userInput)
-		finalContent.WriteString("METADATA:\n")
-		for key, value := range metadata {
-			metadataLine := fmt.Sprintf(" %s: %s\n", key, value)
-			finalContent.WriteString(metadataLine)
-		}
 		m.statusChan <- "Saving the note..."
-		embeddings, err := m.app.GenerateEmbeddingForNote(ctx, finalContent.String(), "RETRIEVAL_DOCUMENT")
+		finalContent := app.BuildEmbeddingDocument(content, metadata)
+		embeddings, err := m.app.GenerateEmbeddingForNote(ctx, finalContent, "RETRIEVAL_DOCUMENT")
 		if err != nil {
 			return addNoteMsg{
 				success: false,
@@ -89,8 +83,8 @@ func addNoteCmd(m Model, content string) tea.Cmd {
 func getHeightCmd() tea.Cmd {
 	return func() tea.Msg {
 		_, height, err := term.GetSize(int(os.Stdout.Fd()))
-		if err != nil {
-			panic(err)
+		if err != nil || height <= 0 {
+			return heightMsg(24)
 		}
 		return heightMsg(height)
 	}

@@ -12,8 +12,8 @@ type setWidthMsg int
 func setWidthCmd() tea.Cmd {
 	return func() tea.Msg {
 		width, _, err := term.GetSize(int(os.Stdout.Fd()))
-		if err != nil {
-			panic(err)
+		if err != nil || width <= 0 {
+			return setWidthMsg(80)
 		}
 		return setWidthMsg(width)
 	}

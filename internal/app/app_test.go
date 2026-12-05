@@ -208,3 +208,106 @@ func TestGenerateMetadataForWebNoteNonAPIErrorDoesNotPanic(t *testing.T) {
 		t.Fatal("expected error when image fetch returns 404, got nil")
 	}
 }
+
+func TestBuildEmbeddingDocumentFiltersImageNoiseAndOrdersDeterministically(t *testing.T) {
+	meta := map[string]string{
+		"tldr":        "Turso vector guide",
+		"description": "Build semantic search workflows.",
+		"tags":        `["Turso", "Vector Search"]`,
+		"image":       "https://example.com/og.png?signature=deadbeef",
+		"image_main":  "true",
+	}
+
+	got := BuildEmbeddingDocument("https://docs.turso.tech/guides/vector-search", meta)
+	want := strings.Join([]string{
+		"https://docs.turso.tech/guides/vector-search",
+		"Turso vector guide",
+		"Build semantic search workflows.",
+		"Tags: Turso, Vector Search",
+	}, "\n")
+
+	if got != want {
+		t.Fatalf("BuildEmbeddingDocument mismatch:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestRetrieveNotesBySimilarityThresholdAndLimit(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "flashback.db")
+	db, err := OpenDB(dbPath)
+	if err != nil {
+		t.Fatalf("OpenDB failed: %v", err)
+	}
+	defer db.Close()
+
+	if err := migration.Migrate(db); err != nil {
+		t.Fatalf("Migrate failed: %v", err)
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.SimilarityThreshold = 0.35
+	cfg.SearchLimit = 2
+	a := &App{DB: db, Config: cfg}
+	ctx := context.Background()
+
+	queryVec := make([]float32, 768)
+	queryVec[0] = 1
+
+	// dist = 0.0 (exact match), 3 metadata rows to verify LIMIT applies per note, not per joined row
+	exactVec := make([]float32, 768)
+	exactVec[0] = 1
+	if err := a.InsertNote(ctx, "exact match", "link", map[string]string{
+		"tldr":        "exact",
+		"description": "desc",
+		"tags":        `["a","b"]`,
+	}, exactVec); err != nil {
+		t.Fatalf("InsertNote exact failed: %v", err)
+	}
+
+	// cos = 0.8 => dist = 0.2 (< 0.35)
+	nearVec := make([]float32, 768)
+	nearVec[0] = 0.8
+	nearVec[1] = 0.6
+	if err := a.InsertNote(ctx, "near match", "text", map[string]string{"tldr": "near"}, nearVec); err != nil {
+		t.Fatalf("InsertNote near failed: %v", err)
+	}
+
+	// cos = 0.7 => dist = 0.3 (< 0.35), should be excluded by SearchLimit = 2
+	thirdVec := make([]float32, 768)
+	thirdVec[0] = 0.7
+	thirdVec[1] = 0.71414284
+	if err := a.InsertNote(ctx, "third match", "text", map[string]string{"tldr": "third"}, thirdVec); err != nil {
+		t.Fatalf("InsertNote third failed: %v", err)
+	}
+
+	// cos = 0.6 => dist = 0.4 (>= 0.35), should be excluded by threshold
+	farVec := make([]float32, 768)
+	farVec[0] = 0.6
+	farVec[1] = 0.8
+	if err := a.InsertNote(ctx, "far miss", "text", map[string]string{"tldr": "far"}, farVec); err != nil {
+		t.Fatalf("InsertNote far failed: %v", err)
+	}
+
+	results, err := a.RetrieveNotesBySimilarity(ctx, queryVec)
+	if err != nil {
+		t.Fatalf("RetrieveNotesBySimilarity failed: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("expected 2 results, got %d: %+v", len(results), results)
+	}
+	if results[0].Content != "exact match" || len(results[0].Metadata) != 3 {
+		t.Fatalf("unexpected first result: %+v", results[0])
+	}
+	if results[1].Content != "near match" {
+		t.Fatalf("unexpected second result: %+v", results[1])
+	}
+
+	// Increase limit and verify farVec (dist=0.40) is still excluded by threshold 0.35.
+	a.Config.SearchLimit = 10
+	results, err = a.RetrieveNotesBySimilarity(ctx, queryVec)
+	if err != nil {
+		t.Fatalf("RetrieveNotesBySimilarity failed: %v", err)
+	}
+	if len(results) != 3 {
+		t.Fatalf("expected 3 results under threshold 0.35, got %d", len(results))
+	}
+}

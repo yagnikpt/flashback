@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 
 	"github.com/lithammer/shortuuid/v4"
+	"github.com/yagnikpt/flashback/internal/config"
 	"github.com/yagnikpt/flashback/internal/models"
 	_ "turso.tech/database/tursogo"
 )
@@ -90,22 +91,46 @@ func (app *App) InsertNote(ctx context.Context, content, dataType string, metada
 	return nil
 }
 
+func (app *App) similarityThreshold() float64 {
+	if app.Config.SimilarityThreshold > 0 {
+		return app.Config.SimilarityThreshold
+	}
+	return config.DefaultSimilarityThreshold
+}
+
+func (app *App) searchLimit() int {
+	if app.Config.SearchLimit > 0 {
+		return app.Config.SearchLimit
+	}
+	return config.DefaultSearchLimit
+}
+
 func (app *App) RetrieveNotesBySimilarity(ctx context.Context, vector []float32) ([]models.FlashbackWithMetadata, error) {
+	if len(vector) == 0 {
+		return []models.FlashbackWithMetadata{}, nil
+	}
 	embeddings, err := json.Marshal(vector)
 	if err != nil {
 		return nil, err
 	}
 
 	query := `
-    SELECT f.id, f.content, f.type, f.created_at, m.key, m.value
-    FROM flashbacks f
-    JOIN embeddings e ON f.id = e.flashback_id
-    LEFT JOIN metadata m ON f.id = m.flashback_id
-    WHERE vector_distance_cos(e.vector, vector32(?)) < 0.40
-    ORDER BY vector_distance_cos(e.vector, vector32(?)) ASC LIMIT 20
+    WITH top_matches AS (
+        SELECT f.id, f.content, f.type, f.created_at,
+               vector_distance_cos(e.vector, vector32(?)) AS distance
+        FROM flashbacks f
+        JOIN embeddings e ON f.id = e.flashback_id
+        WHERE vector_distance_cos(e.vector, vector32(?)) < ?
+        ORDER BY distance ASC
+        LIMIT ?
+    )
+    SELECT tm.id, tm.content, tm.type, tm.created_at, m.key, m.value
+    FROM top_matches tm
+    LEFT JOIN metadata m ON tm.id = m.flashback_id
+    ORDER BY tm.distance ASC
     `
 
-	rows, err := app.DB.QueryContext(ctx, query, string(embeddings), string(embeddings))
+	rows, err := app.DB.QueryContext(ctx, query, string(embeddings), string(embeddings), app.similarityThreshold(), app.searchLimit())
 	if err != nil {
 		return nil, err
 	}

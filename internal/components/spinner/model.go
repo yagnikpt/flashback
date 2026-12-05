@@ -53,7 +53,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) View() tea.View {
 	if m.displayText != "" {
-		label := lipgloss.Wrap(m.displayText, m.width-6, " ")
+		wrapW := max(m.width-6, 30)
+		label := lipgloss.Wrap(m.displayText, wrapW, " ")
 		label = strings.ReplaceAll(label, "\n", "\n  ")
 		str := fmt.Sprintf("%s %s\n", m.spinner.View(), label)
 		v := tea.NewView(str)

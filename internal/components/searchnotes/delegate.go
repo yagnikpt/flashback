@@ -1,51 +1,53 @@
 package searchnotes
 
 import (
+	"io"
+
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/yagnikpt/flashback/internal/models"
+	"github.com/yagnikpt/flashback/internal/tui/theme"
 )
 
-func newDelegate(keys *delegateKeyMap) list.DefaultDelegate {
-	d := list.NewDefaultDelegate()
+type searchDelegate struct {
+	keys  *delegateKeyMap
+	theme theme.Theme
+}
 
-	c := lipgloss.Color("4")
-	d.Styles.SelectedTitle = d.Styles.SelectedTitle.Foreground(c).Border(lipgloss.ThickBorder(), false, false, false, true).BorderLeftForeground(c)
-	d.Styles.SelectedDesc = d.Styles.SelectedTitle
+func newDelegate(keys *delegateKeyMap, t theme.Theme) *searchDelegate {
+	return &searchDelegate{
+		keys:  keys,
+		theme: t,
+	}
+}
 
-	d.UpdateFunc = func(msg tea.Msg, m *list.Model) tea.Cmd {
-		var note models.FlashbackWithMetadata
+func (d *searchDelegate) Height() int  { return 2 }
+func (d *searchDelegate) Spacing() int { return 1 }
 
-		if i, ok := m.SelectedItem().(item); ok {
-			note = i.full
-		} else {
-			return nil
-		}
-
-		switch msg := msg.(type) {
-		case tea.KeyPressMsg:
-			switch {
-			case key.Matches(msg, keys.choose):
-				return relayChooseCmd(note)
-			}
-		}
-
+func (d *searchDelegate) Update(msg tea.Msg, m *list.Model) tea.Cmd {
+	selected, ok := m.SelectedItem().(item)
+	if !ok {
 		return nil
 	}
 
-	help := []key.Binding{keys.choose, keys.search}
-
-	d.ShortHelpFunc = func() []key.Binding {
-		return help
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		switch {
+		case key.Matches(msg, d.keys.choose):
+			return relayChooseCmd(selected.full)
+		}
 	}
 
-	d.FullHelpFunc = func() [][]key.Binding {
-		return [][]key.Binding{help}
-	}
+	return nil
+}
 
-	return d
+func (d *searchDelegate) Render(w io.Writer, m list.Model, index int, listItem list.Item) {
+	it, ok := listItem.(item)
+	if !ok {
+		return
+	}
+	selected := index == m.Index()
+	d.theme.RenderNoteListRow(w, m.Width(), it.full, selected)
 }
 
 type delegateKeyMap struct {
@@ -53,8 +55,6 @@ type delegateKeyMap struct {
 	search key.Binding
 }
 
-// Additional short help entries. This satisfies the help.KeyMap interface and
-// is entirely optional.
 func (d delegateKeyMap) ShortHelp() []key.Binding {
 	return []key.Binding{
 		d.choose,
@@ -62,8 +62,6 @@ func (d delegateKeyMap) ShortHelp() []key.Binding {
 	}
 }
 
-// Additional full help entries. This satisfies the help.KeyMap interface and
-// is entirely optional.
 func (d delegateKeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{
@@ -77,7 +75,7 @@ func newDelegateKeyMap() *delegateKeyMap {
 	return &delegateKeyMap{
 		choose: key.NewBinding(
 			key.WithKeys("enter"),
-			key.WithHelp("enter", "choose"),
+			key.WithHelp("enter", "view"),
 		),
 		search: key.NewBinding(
 			key.WithKeys("esc"),

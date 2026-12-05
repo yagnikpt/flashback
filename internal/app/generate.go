@@ -7,11 +7,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
+	"strings"
 
 	"github.com/yagnikpt/flashback/internal/config"
 	"github.com/yagnikpt/flashback/internal/utils"
 	"google.golang.org/genai"
 )
+
+const EmbeddingDimensions int32 = 768
 
 func (app *App) generationModel() string {
 	if app.Config.Model != "" {
@@ -25,6 +29,54 @@ func (app *App) embeddingModel() string {
 		return app.Config.EmbeddingModel
 	}
 	return config.DefaultEmbeddingModel
+}
+
+// BuildEmbeddingDocument formats note content and semantic metadata into clean, deterministic text for embedding.
+func BuildEmbeddingDocument(content string, metadata map[string]string) string {
+	var parts []string
+	if trimmed := strings.TrimSpace(content); trimmed != "" {
+		parts = append(parts, trimmed)
+	}
+
+	if len(metadata) == 0 {
+		return strings.Join(parts, "\n")
+	}
+
+	if tldr := strings.TrimSpace(metadata["tldr"]); tldr != "" {
+		parts = append(parts, tldr)
+	}
+	if desc := strings.TrimSpace(metadata["description"]); desc != "" && desc != strings.TrimSpace(metadata["tldr"]) {
+		parts = append(parts, desc)
+	}
+	if rawTags := strings.TrimSpace(metadata["tags"]); rawTags != "" && rawTags != "[]" {
+		var tags []string
+		normalized := strings.ReplaceAll(rawTags, `'`, `"`)
+		if err := json.Unmarshal([]byte(normalized), &tags); err == nil {
+			if len(tags) > 0 {
+				parts = append(parts, "Tags: "+strings.Join(tags, ", "))
+			}
+		} else {
+			parts = append(parts, "Tags: "+rawTags)
+		}
+	}
+
+	var extraKeys []string
+	for k := range metadata {
+		switch k {
+		case "tldr", "description", "tags", "image", "image_main":
+			continue
+		default:
+			extraKeys = append(extraKeys, k)
+		}
+	}
+	sort.Strings(extraKeys)
+	for _, k := range extraKeys {
+		if v := strings.TrimSpace(metadata[k]); v != "" {
+			parts = append(parts, fmt.Sprintf("%s: %s", k, v))
+		}
+	}
+
+	return strings.Join(parts, "\n")
 }
 
 func formatEmbeddingInput(content, taskType string) string {
@@ -59,7 +111,7 @@ func (app *App) GenerateEmbeddingForNote(ctx context.Context, content, taskType 
 		app.embeddingModel(),
 		contents,
 		&genai.EmbedContentConfig{
-			OutputDimensionality: genai.Ptr[int32](768),
+			OutputDimensionality: genai.Ptr[int32](EmbeddingDimensions),
 		},
 	)
 	if err != nil {

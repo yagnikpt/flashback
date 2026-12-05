@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/yagnikpt/flashback/internal/app"
+	apppkg "github.com/yagnikpt/flashback/internal/app"
 	"github.com/yagnikpt/flashback/internal/components/spinner"
 	"github.com/yagnikpt/flashback/internal/contentloaders"
 )
 
-func NewAddCmd(app *app.App) *cobra.Command {
+func NewAddCmd(app *apppkg.App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "add",
 		Aliases: []string{"a"},
@@ -32,7 +32,7 @@ Examples:
 			statusChan := make(chan string)
 			errorChan := make(chan error)
 
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 			defer cancel()
 
 			go func() {
@@ -64,16 +64,9 @@ Examples:
 					metadata = _metadata
 					noteType = "text"
 				}
-				var finalContent strings.Builder
-				userInput := fmt.Sprintf("USER INPUT:\n content: %s\n", words)
-				finalContent.WriteString(userInput)
-				finalContent.WriteString("METADATA:\n")
-				for key, value := range metadata {
-					metadataLine := fmt.Sprintf(" %s: %s\n", key, value)
-					finalContent.WriteString(metadataLine)
-				}
 				statusChan <- "Saving the note..."
-				embeddings, err := app.GenerateEmbeddingForNote(ctx, finalContent.String(), "RETRIEVAL_DOCUMENT")
+				finalContent := apppkg.BuildEmbeddingDocument(words, metadata)
+				embeddings, err := app.GenerateEmbeddingForNote(ctx, finalContent, "RETRIEVAL_DOCUMENT")
 				if err != nil {
 					errorChan <- err
 					return

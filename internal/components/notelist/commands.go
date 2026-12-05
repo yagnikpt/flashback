@@ -77,8 +77,8 @@ func relayDeleteCmd(id string) tea.Cmd {
 func getDimensionsCmd() tea.Cmd {
 	return func() tea.Msg {
 		width, height, err := term.GetSize(int(os.Stdout.Fd()))
-		if err != nil {
-			panic(err)
+		if err != nil || width <= 0 || height <= 0 {
+			return dimensionsMsg{width: 80, height: 24}
 		}
 		return dimensionsMsg{
 			width:  width,

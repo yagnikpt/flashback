@@ -1,58 +1,54 @@
 package notelist
 
 import (
+	"io"
+
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
+	"github.com/yagnikpt/flashback/internal/tui/theme"
 )
 
-func newDelegate(keys *delegateKeyMap) list.DefaultDelegate {
-	d := list.NewDefaultDelegate()
+type noteDelegate struct {
+	keys  *delegateKeyMap
+	theme theme.Theme
+}
 
-	c := lipgloss.Color("4")
-	d.Styles.SelectedTitle = d.Styles.SelectedTitle.Foreground(c).Border(lipgloss.ThickBorder(), false, false, false, true).BorderLeftForeground(c)
-	d.Styles.SelectedDesc = d.Styles.SelectedTitle
+func newDelegate(keys *delegateKeyMap, t theme.Theme) *noteDelegate {
+	return &noteDelegate{
+		keys:  keys,
+		theme: t,
+	}
+}
 
-	d.UpdateFunc = func(msg tea.Msg, m *list.Model) tea.Cmd {
-		var id string
+func (d *noteDelegate) Height() int  { return 2 }
+func (d *noteDelegate) Spacing() int { return 1 }
 
-		if i, ok := m.SelectedItem().(item); ok {
-			id = i.id
-		} else {
-			return nil
-		}
-
-		switch msg := msg.(type) {
-		case tea.KeyPressMsg:
-			switch {
-			case key.Matches(msg, keys.choose):
-				return relayChooseCmd(id)
-
-			case key.Matches(msg, keys.remove):
-				index := m.Index()
-				m.RemoveItem(index)
-				if len(m.Items()) == 0 {
-					keys.remove.SetEnabled(false)
-				}
-				return relayDeleteCmd(id)
-			}
-		}
-
+func (d *noteDelegate) Update(msg tea.Msg, m *list.Model) tea.Cmd {
+	selected, ok := m.SelectedItem().(item)
+	if !ok {
 		return nil
 	}
 
-	help := []key.Binding{keys.choose, keys.remove}
-
-	d.ShortHelpFunc = func() []key.Binding {
-		return help
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		switch {
+		case key.Matches(msg, d.keys.choose):
+			return relayChooseCmd(selected.note.ID)
+		case key.Matches(msg, d.keys.remove):
+			return relayDeleteCmd(selected.note.ID)
+		}
 	}
+	return nil
+}
 
-	d.FullHelpFunc = func() [][]key.Binding {
-		return [][]key.Binding{help}
+func (d *noteDelegate) Render(w io.Writer, m list.Model, index int, listItem list.Item) {
+	it, ok := listItem.(item)
+	if !ok {
+		return
 	}
-
-	return d
+	selected := index == m.Index()
+	d.theme.RenderNoteListRow(w, m.Width(), it.note, selected)
 }
 
 type delegateKeyMap struct {
@@ -60,8 +56,6 @@ type delegateKeyMap struct {
 	remove key.Binding
 }
 
-// Additional short help entries. This satisfies the help.KeyMap interface and
-// is entirely optional.
 func (d delegateKeyMap) ShortHelp() []key.Binding {
 	return []key.Binding{
 		d.choose,
@@ -69,8 +63,6 @@ func (d delegateKeyMap) ShortHelp() []key.Binding {
 	}
 }
 
-// Additional full help entries. This satisfies the help.KeyMap interface and
-// is entirely optional.
 func (d delegateKeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{
@@ -84,7 +76,7 @@ func newDelegateKeyMap() *delegateKeyMap {
 	return &delegateKeyMap{
 		choose: key.NewBinding(
 			key.WithKeys("enter"),
-			key.WithHelp("enter", "choose"),
+			key.WithHelp("enter", "view"),
 		),
 		remove: key.NewBinding(
 			key.WithKeys("d", "backspace"),

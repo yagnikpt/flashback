@@ -5,21 +5,27 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/yagnikpt/flashback/internal/tui/theme"
 )
 
 type Model struct {
+	theme  theme.Theme
 	input  textinput.Model
 	Output string
 }
 
 func NewModel() Model {
+	t := theme.DefaultTheme(true)
 	input := textinput.New()
 	input.SetWidth(50)
 	input.Placeholder = "Enter your Gemini API key"
 	input.EchoMode = textinput.EchoPassword
+	input.Prompt = "┃ "
 	input.Focus()
 
 	return Model{
+		theme:  t,
 		input:  input,
 		Output: "",
 	}
@@ -36,8 +42,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c", "esc":
 			return m, tea.Quit
 		case "enter":
-			if m.input.Value() != "" {
-				m.Output = m.input.Value()
+			if strings.TrimSpace(m.input.Value()) != "" {
+				m.Output = strings.TrimSpace(m.input.Value())
 				return m, tea.Quit
 			}
 		}
@@ -50,11 +56,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() tea.View {
-	var tui strings.Builder
-	tui.WriteString("\n")
-	tui.WriteString(m.input.View())
-	tui.WriteString("\n\n")
-	tui.WriteString("Get your Gemini API key from https://aistudio.google.com/api-keys")
-	tui.WriteString("\n\n")
-	return tea.NewView(tui.String())
+	title := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true).Render("flashback")
+	link := lipgloss.NewStyle().Foreground(m.theme.Link).Underline(true).Render("https://aistudio.google.com/api-keys")
+	hint := m.theme.MutedStyle().Render("enter save  •  esc cancel")
+
+	content := lipgloss.JoinVertical(
+		lipgloss.Left,
+		title,
+		m.theme.Divider(56),
+		"",
+		m.input.View(),
+		"",
+		m.theme.MutedStyle().Render("Get a key: ")+link,
+		hint,
+	)
+
+	return tea.NewView("\n" + lipgloss.NewStyle().Padding(0, 2).Render(content) + "\n")
 }
