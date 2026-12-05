@@ -37,6 +37,7 @@ func NewModel(app *app.App) Model {
 	d := newDelegate(newDelegateKeyMap())
 	l := list.New(items, d, 0, 0)
 	l.SetShowTitle(false)
+	l.Styles.NoItems = lipgloss.NewStyle().Transform(func(string) string { return "" })
 
 	return Model{
 		app:         app,

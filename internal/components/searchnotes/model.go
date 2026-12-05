@@ -21,6 +21,7 @@ type Model struct {
 	spinner      spinner.Model
 	list         list.Model
 	showFeedback bool
+	errorMsg     string
 	isLoading    bool
 	showingNote  bool
 	activeNote   models.FlashbackWithMetadata
@@ -63,6 +64,7 @@ func NewModel(app *app.App) Model {
 
 func (m *Model) ResetView() {
 	m.showFeedback = false
+	m.errorMsg = ""
 	m.isLoading = false
 	m.activeNote = models.FlashbackWithMetadata{}
 	m.showingNote = false
@@ -79,7 +81,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case searchResultsMsg:
-		notes := []models.FlashbackWithMetadata(msg)
+		m.isLoading = false
+		if msg.err != nil {
+			m.errorMsg = msg.err.Error()
+			m.showFeedback = false
+			m.textarea.Focus()
+			break
+		}
+		m.errorMsg = ""
+		notes := msg.notes
 		items := make([]list.Item, len(notes))
 		for i := range items {
 			t, _ := time.Parse(time.RFC3339, notes[i].CreatedAt)
@@ -90,7 +100,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.list.SetItems(items)
-		m.isLoading = false
 		m.showFeedback = true
 		if len(notes) > 0 {
 			m.textarea.Blur()
@@ -123,6 +132,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			query := m.textarea.Value()
 			if m.textarea.Focused() && query != "" {
 				m.showFeedback = false
+				m.errorMsg = ""
 				m.isLoading = true
 				cmds = append(cmds, searchNotesCmd(m, query))
 				cmds = append(cmds, m.spinner.Init())
@@ -159,7 +169,9 @@ func (m Model) View() tea.View {
 	} else {
 		builder.WriteString(m.textarea.View().Content)
 	}
-	if m.showFeedback {
+	if m.errorMsg != "" {
+		builder.WriteString("\n\nError: " + m.errorMsg)
+	} else if m.showFeedback {
 		builder.WriteString("\n\n" + m.list.View())
 	}
 	return tea.NewView(docStyles(builder.String()))

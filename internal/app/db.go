@@ -3,11 +3,53 @@ package app
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 
 	"github.com/lithammer/shortuuid/v4"
 	"github.com/yagnikpt/flashback/internal/models"
+	_ "turso.tech/database/tursogo"
 )
+
+type pragmaConnector struct {
+	driver driver.Driver
+	dsn    string
+}
+
+func (c pragmaConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.driver.Open(c.dsn)
+	if err != nil {
+		return nil, err
+	}
+	if execer, ok := conn.(driver.ExecerContext); ok {
+		if _, err := execer.ExecContext(ctx, "PRAGMA foreign_keys = ON", nil); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+	}
+	return conn, nil
+}
+
+func (c pragmaConnector) Driver() driver.Driver {
+	return c.driver
+}
+
+// OpenDB opens a Turso database and enables PRAGMA foreign_keys = ON on every connection.
+func OpenDB(dsn string) (*sql.DB, error) {
+	baseDB, err := sql.Open("turso", dsn)
+	if err != nil {
+		return nil, err
+	}
+	drv := baseDB.Driver()
+	_ = baseDB.Close()
+
+	db := sql.OpenDB(pragmaConnector{driver: drv, dsn: dsn})
+	if err := db.Ping(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
 
 func (app *App) InsertNote(ctx context.Context, content, dataType string, metadata map[string]string, embeddings []float32) error {
 	id := shortuuid.New()

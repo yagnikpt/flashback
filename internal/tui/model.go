@@ -102,8 +102,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 var (
-	tabStyles       = lipgloss.NewStyle().Padding(0, 1).Margin(0, 1).Render
-	activeTabStyles = lipgloss.NewStyle().Padding(0, 1).Margin(0, 1).Background(lipgloss.Blue).Foreground(lipgloss.White).Bold(true).Render
+	tabStyles       = lipgloss.NewStyle().Padding(0, 1).Render
+	activeTabStyles = lipgloss.NewStyle().Padding(0, 1).Background(lipgloss.Blue).Foreground(lipgloss.White).Bold(true).Render
 )
 
 func (m Model) View() tea.View {

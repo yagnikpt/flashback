@@ -37,10 +37,15 @@ Examples:
 			defer cancel()
 
 			words := strings.Join(args, " ")
-			embeddings, _ := app.GenerateEmbeddingForNote(ctx, words, "RETRIEVAL_QUERY")
+			embeddings, err := app.GenerateEmbeddingForNote(ctx, words, "RETRIEVAL_QUERY")
+			if err != nil {
+				fmt.Println("Error generating embeddings:", err)
+				return
+			}
 			flashbacks, err := app.RetrieveNotesBySimilarity(ctx, embeddings)
 			if err != nil {
 				fmt.Println("Error retrieving notes:", err)
+				return
 			}
 			output := utils.FormatMultipleNotesCompact(flashbacks)
 			fmt.Println(output)

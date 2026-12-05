@@ -1,13 +1,10 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
-
-	_ "turso.tech/database/tursogo"
 
 	"github.com/yagnikpt/flashback/cmd"
 	"github.com/yagnikpt/flashback/internal/app"
@@ -46,7 +43,7 @@ func main() {
 	}
 	defer fLog.Close()
 
-	db, err := sql.Open("turso", filepath.Join(dataDir, "flashback.db"))
+	db, err := app.OpenDB(filepath.Join(dataDir, "flashback.db"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -59,7 +56,11 @@ func main() {
 
 	if cfg.APIKey == "" {
 		apikeyinput.Run(configFile, cfg)
-		cfg, _ = config.LoadConfig(configFile)
+		cfg, err = config.LoadConfig(configFile)
+		if err != nil {
+			fmt.Println("Error loading config:", err)
+			os.Exit(1)
+		}
 		if cfg.APIKey == "" {
 			fmt.Println("No API key set.")
 			os.Exit(0)

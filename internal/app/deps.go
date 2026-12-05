@@ -17,6 +17,9 @@ type App struct {
 func NewApp(db *sql.DB, config config.Config) *App {
 	client, err := genai.NewClient(context.Background(), &genai.ClientConfig{
 		APIKey: config.APIKey,
+		HTTPOptions: genai.HTTPOptions{
+			APIVersion: "v1",
+		},
 	})
 	if err != nil {
 		panic(err)

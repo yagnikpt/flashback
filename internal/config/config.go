@@ -6,26 +6,46 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+const (
+	DefaultModel          = "gemini-3.8-flash"
+	DefaultEmbeddingModel = "gemini-embedding-2"
+)
+
 type Config struct {
-	ShowHelp bool   `toml:"show_help"`
-	APIKey   string `toml:"api_key"`
+	ShowHelp       bool   `toml:"show_help"`
+	APIKey         string `toml:"api_key"`
+	Model          string `toml:"model"`
+	EmbeddingModel string `toml:"embedding_model"`
+}
+
+func DefaultConfig() Config {
+	return Config{
+		ShowHelp:       true,
+		APIKey:         "",
+		Model:          DefaultModel,
+		EmbeddingModel: DefaultEmbeddingModel,
+	}
 }
 
 func LoadConfig(filePath string) (Config, error) {
-	var cfg Config
+	cfg := DefaultConfig()
 
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
-		cfg = Config{
-			ShowHelp: true,
-			APIKey:   "",
+		if err := SaveConfig(filePath, cfg); err != nil {
+			return Config{}, err
 		}
-		SaveConfig(filePath, cfg)
 		return cfg, nil
 	}
 
 	_, err := toml.DecodeFile(filePath, &cfg)
 	if err != nil {
 		return Config{}, err
+	}
+	if cfg.Model == "" {
+		cfg.Model = DefaultModel
+	}
+	if cfg.EmbeddingModel == "" {
+		cfg.EmbeddingModel = DefaultEmbeddingModel
 	}
 	return cfg, nil
 }

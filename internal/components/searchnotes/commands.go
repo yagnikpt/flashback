@@ -2,7 +2,6 @@ package searchnotes
 
 import (
 	"context"
-	"log"
 	"os"
 	"time"
 
@@ -11,7 +10,10 @@ import (
 	"golang.org/x/term"
 )
 
-type searchResultsMsg []models.FlashbackWithMetadata
+type searchResultsMsg struct {
+	notes []models.FlashbackWithMetadata
+	err   error
+}
 type relayChooseMsg models.FlashbackWithMetadata
 type dimensionsMsg struct {
 	width  int
@@ -23,12 +25,15 @@ func searchNotesCmd(m Model, query string) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
-		embeddings, _ := m.app.GenerateEmbeddingForNote(ctx, query, "RETRIEVAL_QUERY")
+		embeddings, err := m.app.GenerateEmbeddingForNote(ctx, query, "RETRIEVAL_QUERY")
+		if err != nil {
+			return searchResultsMsg{err: err}
+		}
 		flashbacks, err := m.app.RetrieveNotesBySimilarity(ctx, embeddings)
 		if err != nil {
-			log.Fatal("Error retrieving notes:", err)
+			return searchResultsMsg{err: err}
 		}
-		return searchResultsMsg(flashbacks)
+		return searchResultsMsg{notes: flashbacks}
 	}
 }
 

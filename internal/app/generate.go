@@ -3,28 +3,70 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 
+	"github.com/yagnikpt/flashback/internal/config"
 	"github.com/yagnikpt/flashback/internal/utils"
 	"google.golang.org/genai"
 )
 
+func (app *App) generationModel() string {
+	if app.Config.Model != "" {
+		return app.Config.Model
+	}
+	return config.DefaultModel
+}
+
+func (app *App) embeddingModel() string {
+	if app.Config.EmbeddingModel != "" {
+		return app.Config.EmbeddingModel
+	}
+	return config.DefaultEmbeddingModel
+}
+
+func formatEmbeddingInput(content, taskType string) string {
+	switch taskType {
+	case "RETRIEVAL_QUERY":
+		return "task: search result | query: " + content
+	case "RETRIEVAL_DOCUMENT":
+		return "title: none | text: " + content
+	default:
+		return content
+	}
+}
+
+func normalizeGenAIError(err error) error {
+	var apiErr genai.APIError
+	if errors.As(err, &apiErr) {
+		return genai.APIError{
+			Code:    apiErr.Code,
+			Message: apiErr.Message,
+			Status:  apiErr.Status,
+			Details: apiErr.Details,
+		}
+	}
+	return err
+}
+
 func (app *App) GenerateEmbeddingForNote(ctx context.Context, content, taskType string) ([]float32, error) {
 	contents := []*genai.Content{
-		genai.NewContentFromText(content, genai.RoleUser),
+		genai.NewContentFromText(formatEmbeddingInput(content, taskType), genai.RoleUser),
 	}
 	result, err := app.Gemini.Models.EmbedContent(ctx,
-		"gemini-embedding-2",
+		app.embeddingModel(),
 		contents,
 		&genai.EmbedContentConfig{
-			TaskType:             taskType,
 			OutputDimensionality: genai.Ptr[int32](768),
 		},
 	)
 	if err != nil {
-		return nil, err
+		return nil, normalizeGenAIError(err)
+	}
+	if len(result.Embeddings) == 0 {
+		return nil, fmt.Errorf("empty embeddings response received")
 	}
 	return result.Embeddings[0].Values, nil
 }
@@ -51,12 +93,12 @@ func (app *App) GenerateMetadataForSimpleNote(ctx context.Context, content strin
 
 	result, err := app.Gemini.Models.GenerateContent(
 		ctx,
-		"gemini-flash-latest",
+		app.generationModel(),
 		genai.Text(content),
 		config,
 	)
 	if err != nil {
-		return nil, err
+		return nil, normalizeGenAIError(err)
 	}
 
 	res := map[string]string{}
@@ -102,18 +144,12 @@ func (app *App) GenerateMetadataForWebNote(ctx context.Context, content string) 
 
 	result, err := app.Gemini.Models.GenerateContent(
 		ctx,
-		"gemini-flash-latest",
+		app.generationModel(),
 		genai.Text(content),
 		config,
 	)
 	if err != nil {
-		errs := err.(genai.APIError)
-		return nil, genai.APIError{
-			Code:    errs.Code,
-			Message: errs.Message,
-			Status:  errs.Status,
-			Details: errs.Details,
-		}
+		return nil, normalizeGenAIError(err)
 	}
 	if result.Text() == "" {
 		return nil, fmt.Errorf("empty response received from metadata generation")
@@ -122,7 +158,7 @@ func (app *App) GenerateMetadataForWebNote(ctx context.Context, content string) 
 	res := map[string]string{}
 	err = json.Unmarshal([]byte(result.Text()), &res)
 	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling metadata")
+		return nil, fmt.Errorf("error unmarshaling metadata: %w", err)
 	}
 
 	image, ok := res["image"]
@@ -130,13 +166,7 @@ func (app *App) GenerateMetadataForWebNote(ctx context.Context, content string) 
 	if ok && imageMainOk && imageMain == "true" {
 		imageMetadata, err := app.GenerateMetadataForImage(ctx, image)
 		if err != nil {
-			errs := err.(genai.APIError)
-			return nil, genai.APIError{
-				Code:    errs.Code,
-				Message: errs.Message,
-				Status:  errs.Status,
-				Details: errs.Details,
-			}
+			return nil, normalizeGenAIError(err)
 		}
 		for k, v := range imageMetadata {
 			if k == "tags" {
@@ -169,11 +199,18 @@ func (app *App) GenerateMetadataForWebNote(ctx context.Context, content string) 
 }
 
 func (app *App) GenerateMetadataForImage(ctx context.Context, imageUrl string) (map[string]string, error) {
-	resp, err := http.Get(imageUrl)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imageUrl, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("error fetching image: unexpected status %s", resp.Status)
+	}
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
@@ -201,9 +238,9 @@ func (app *App) GenerateMetadataForImage(ctx context.Context, imageUrl string) (
 		{InlineData: &genai.Blob{Data: data, MIMEType: "image/jpeg"}},
 	}
 	contents := []*genai.Content{{Parts: parts}}
-	result, err := app.Gemini.Models.GenerateContent(ctx, "gemini-flash-latest", contents, config)
+	result, err := app.Gemini.Models.GenerateContent(ctx, app.generationModel(), contents, config)
 	if err != nil {
-		return nil, err
+		return nil, normalizeGenAIError(err)
 	}
 	res := map[string]string{}
 	err = json.Unmarshal([]byte(result.Text()), &res)

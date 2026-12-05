@@ -55,7 +55,7 @@ func (m Model) View() tea.View {
 	if m.displayText != "" {
 		label := lipgloss.Wrap(m.displayText, m.width-6, " ")
 		label = strings.ReplaceAll(label, "\n", "\n  ")
-		str := fmt.Sprintf("\n%s %s\n", m.spinner.View(), label)
+		str := fmt.Sprintf("%s %s\n", m.spinner.View(), label)
 		v := tea.NewView(str)
 		v.AltScreen = m.altScreen
 		return v
