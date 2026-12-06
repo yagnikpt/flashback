@@ -31,6 +31,7 @@ Examples:
 
 			statusChan := make(chan string)
 			errorChan := make(chan error)
+			syncWarnChan := make(chan string, 1)
 
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 			defer cancel()
@@ -75,6 +76,12 @@ Examples:
 				if err != nil {
 					errorChan <- err
 				} else {
+					if app.AutoSyncEnabled() {
+						statusChan <- "Syncing to Turso..."
+						if pushErr := app.AutoPush(ctx); pushErr != nil {
+							syncWarnChan <- fmt.Sprintf("Warning: note saved locally, sync push failed: %v", pushErr)
+						}
+					}
 					close(statusChan)
 					close(errorChan)
 				}
@@ -85,6 +92,11 @@ Examples:
 				if !ok {
 					fmt.Print("\033[A\033[2K")
 					fmt.Println("Note added successfully!")
+					select {
+					case warn := <-syncWarnChan:
+						fmt.Println(warn)
+					default:
+					}
 					return
 				}
 				fmt.Printf("Error: %v\n", err)

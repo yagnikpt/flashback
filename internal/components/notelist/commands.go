@@ -58,6 +58,7 @@ func deleteNoteCmd(m Model, noteID string) tea.Cmd {
 			log.Println("Error deleting note:", err)
 			return deleteNoteMsg(false)
 		}
+		_ = m.app.AutoPush(ctx)
 		return deleteNoteMsg(true)
 	}
 }

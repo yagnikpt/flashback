@@ -8,7 +8,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/yagnikpt/flashback/internal/app"
 	"github.com/yagnikpt/flashback/internal/tui/theme"
+	turso "turso.tech/database/tursogo"
 )
 
 func assertExactBounds(t *testing.T, label, rendered string, wantW, wantH int) {
@@ -104,3 +106,31 @@ func TestDynamicContrastUpdateFromOSCEvents(t *testing.T) {
 		t.Fatalf("expected computed contrast >= 4.5, got %.2f", ratio)
 	}
 }
+
+func TestSyncBadgeRendersWithinBounds(t *testing.T) {
+	a := &app.App{SyncDB: &turso.TursoSyncDb{}}
+	m := NewModel(a)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
+	m = updated.(Model)
+
+	updated, _ = m.Update(syncResultMsg{pulled: false, err: nil})
+	m = updated.(Model)
+
+	view := m.View().Content
+	if !strings.Contains(view, "synced") {
+		t.Fatalf("expected synced badge in header, got:\n%s", view)
+	}
+	assertExactBounds(t, "Synced header", view, 120, 34)
+
+	updated, _ = m.Update(syncResultMsg{err: contextErrForTest{}})
+	m = updated.(Model)
+	view = m.View().Content
+	if !strings.Contains(view, "offline") {
+		t.Fatalf("expected offline badge in header, got:\n%s", view)
+	}
+	assertExactBounds(t, "Offline header", view, 120, 34)
+}
+
+type contextErrForTest struct{}
+
+func (contextErrForTest) Error() string { return "network unavailable" }

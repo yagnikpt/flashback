@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"context"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -15,12 +17,27 @@ import (
 
 const headerHeight = 2
 
+type syncState int
+
+const (
+	syncIdle syncState = iota
+	syncSyncing
+	syncSynced
+	syncOffline
+)
+
+type syncResultMsg struct {
+	pulled bool
+	err    error
+}
+
 type Model struct {
 	app         *app.App
 	theme       theme.Theme
 	active      Screen
 	width       int
 	height      int
+	syncState   syncState
 	notelist    notelist.Model
 	insertnote  insertnote.Model
 	searchnotes searchnotes.Model
@@ -36,12 +53,17 @@ const (
 
 func NewModel(app *app.App) Model {
 	t := theme.DefaultTheme(true)
+	initialSync := syncIdle
+	if app != nil && app.AutoSyncEnabled() {
+		initialSync = syncSyncing
+	}
 	return Model{
 		app:         app,
 		theme:       t,
 		active:      screenListNotes,
 		width:       80,
 		height:      24,
+		syncState:   initialSync,
 		notelist:    notelist.NewModel(app),
 		insertnote:  insertnote.NewModel(app),
 		searchnotes: searchnotes.NewModel(app),
@@ -49,12 +71,36 @@ func NewModel(app *app.App) Model {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(
+	cmds := []tea.Cmd{
 		m.notelist.Init(),
 		tea.RequestBackgroundColor,
 		tea.RequestForegroundColor,
 		tea.Raw("\x1b]4;4;?\x07\x1b]4;6;?\x07"),
-	)
+	}
+	if m.app != nil && m.app.AutoSyncEnabled() {
+		cmds = append(cmds, autoPullCmd(m.app))
+	}
+	return tea.Batch(cmds...)
+}
+
+func autoPullCmd(a *app.App) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		pulled, err := a.AutoPull(ctx)
+		return syncResultMsg{pulled: pulled, err: err}
+	}
+}
+
+func manualSyncCmd(a *app.App) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
+		res, err := a.Sync(ctx)
+		return syncResultMsg{pulled: res.PulledChanges, err: err}
+	}
 }
 
 func (m *Model) syncChildThemes() {
@@ -121,6 +167,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
+	case syncResultMsg:
+		if msg.err != nil {
+			m.syncState = syncOffline
+			return m, nil
+		}
+		m.syncState = syncSynced
+		if msg.pulled {
+			return m, m.notelist.RefreshCmd()
+		}
+		return m, nil
+
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -155,6 +212,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "3":
 			if !m.isActiveCapturingInput() {
 				return m, m.switchScreen(screenSearchNotes)
+			}
+		case "S":
+			if m.app != nil && m.app.SyncEnabled() && m.active == screenListNotes && !m.isActiveCapturingInput() && !m.notelist.IsViewingDetail() {
+				m.syncState = syncSyncing
+				return m, manualSyncCmd(m.app)
 			}
 		}
 	}
@@ -199,8 +261,30 @@ func (m Model) renderHeader() string {
 	}
 
 	headerRow := " " + brand + "  " + strings.Join(tabs, " ")
+	if badge := m.renderSyncBadge(); badge != "" {
+		pad := w - lipgloss.Width(headerRow) - lipgloss.Width(badge) - 1
+		if pad >= 2 {
+			headerRow += strings.Repeat(" ", pad) + badge
+		}
+	}
 	divider := " " + m.theme.Divider(max(w-2, 20))
 	return headerRow + "\n" + divider
+}
+
+func (m Model) renderSyncBadge() string {
+	if m.app == nil || !m.app.SyncEnabled() {
+		return ""
+	}
+	switch m.syncState {
+	case syncSyncing:
+		return lipgloss.NewStyle().Foreground(m.theme.Warning).Render("● syncing…")
+	case syncSynced:
+		return lipgloss.NewStyle().Foreground(m.theme.Success).Render("● synced")
+	case syncOffline:
+		return lipgloss.NewStyle().Foreground(m.theme.Warning).Render("○ offline")
+	default:
+		return m.theme.MutedStyle().Render("○ sync")
+	}
 }
 
 func (m Model) View() tea.View {

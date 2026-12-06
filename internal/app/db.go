@@ -9,7 +9,7 @@ import (
 	"github.com/lithammer/shortuuid/v4"
 	"github.com/yagnikpt/flashback/internal/config"
 	"github.com/yagnikpt/flashback/internal/models"
-	_ "turso.tech/database/tursogo"
+	turso "turso.tech/database/tursogo"
 )
 
 type pragmaConnector struct {
@@ -52,9 +52,49 @@ func OpenDB(dsn string) (*sql.DB, error) {
 	return db, nil
 }
 
+// OpenSyncDB opens a Turso synced database using TursoSyncDbConfig and returns
+// both the sync engine handle and a pooled *sql.DB connection.
+func OpenSyncDB(ctx context.Context, cfg turso.TursoSyncDbConfig) (*turso.TursoSyncDb, *sql.DB, error) {
+	if cfg.ClientName == "" {
+		cfg.ClientName = "flashback"
+	}
+
+	syncDB, err := turso.NewTursoSyncDb(ctx, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	db, err := syncDB.Connect(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	db.SetMaxOpenConns(1)
+
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+
+	return syncDB, db, nil
+}
+
 func (app *App) InsertNote(ctx context.Context, content, dataType string, metadata map[string]string, embeddings []float32) error {
 	id := shortuuid.New()
-	tx, err := app.DB.BeginTx(ctx, nil)
+	conn, err := app.DB.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
+		return err
+	}
+
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -249,8 +289,18 @@ func (app *App) GetNoteByID(ctx context.Context, id string) (models.FlashbackWit
 }
 
 func (app *App) DeleteNoteByID(ctx context.Context, id string) error {
+	conn, err := app.DB.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
+		return err
+	}
+
 	deleteQuery := `DELETE FROM flashbacks WHERE id = ?`
-	_, err := app.DB.ExecContext(ctx, deleteQuery, id)
+	_, err = conn.ExecContext(ctx, deleteQuery, id)
 	if err != nil {
 		return err
 	}

@@ -22,9 +22,12 @@ Examples:
 		Run: func(cmd *cobra.Command, args []string) {
 			if len(args) == 0 {
 				fmt.Println("Please provide the ID of the note to show.")
+				return
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
+
+			_, _ = app.AutoPull(ctx)
 
 			noteID := args[0]
 			flashback, err := app.GetNoteByID(ctx, noteID)

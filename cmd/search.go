@@ -36,6 +36,8 @@ Examples:
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
+			_, _ = app.AutoPull(ctx)
+
 			words := strings.Join(args, " ")
 			embeddings, err := app.GenerateEmbeddingForNote(ctx, words, "RETRIEVAL_QUERY")
 			if err != nil {

@@ -25,6 +25,7 @@ It supports adding notes from text or web URLs, generating metadata, and perform
 	cmd.AddCommand(NewListCmd(app))
 	cmd.AddCommand(NewRemoveCmd(app))
 	cmd.AddCommand(NewShowCmd(app))
+	cmd.AddCommand(NewSyncCmd(app))
 
 	return cmd
 }

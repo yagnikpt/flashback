@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/yagnikpt/flashback/cmd"
 	"github.com/yagnikpt/flashback/internal/app"
@@ -12,6 +15,7 @@ import (
 	"github.com/yagnikpt/flashback/internal/config"
 	"github.com/yagnikpt/flashback/internal/migration"
 	"github.com/yagnikpt/flashback/internal/utils"
+	turso "turso.tech/database/tursogo"
 )
 
 func main() {
@@ -43,15 +47,50 @@ func main() {
 	}
 	defer fLog.Close()
 
-	db, err := app.OpenDB(filepath.Join(dataDir, "flashback.db"))
-	if err != nil {
-		log.Fatal(err)
+	var (
+		db     *sql.DB
+		syncDB *turso.TursoSyncDb
+		dbPath string
+	)
+	if cfg.SyncEnabled() {
+		dbPath = filepath.Join(dataDir, app.SyncDBFileName)
+		remoteURL, authToken := cfg.EffectiveTursoConfig()
+		syncCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		syncDB, db, err = app.OpenSyncDB(syncCtx, turso.TursoSyncDbConfig{
+			Path:       dbPath,
+			RemoteUrl:  remoteURL,
+			AuthToken:  authToken,
+			ClientName: "flashback",
+		})
+		cancel()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error opening synced database: %v\n", err)
+			log.Fatal(err)
+		}
+	} else {
+		dbPath = filepath.Join(dataDir, app.LocalDBFileName)
+		db, err = app.OpenDB(dbPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error opening database: %v\n", err)
+			log.Fatal(err)
+		}
 	}
 	defer db.Close()
 
 	err = migration.Migrate(db)
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error running migrations: %v\n", err)
 		log.Fatal(err)
+	}
+
+	if syncDB != nil && cfg.AutoSync {
+		if stats, statsErr := syncDB.Stats(context.Background()); statsErr == nil && stats.CdcOperations > 0 {
+			pushCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			if pushErr := syncDB.Push(pushCtx); pushErr != nil {
+				log.Printf("turso initial migration push failed (continuing offline): %v", pushErr)
+			}
+			cancel()
+		}
 	}
 
 	if cfg.APIKey == "" {
@@ -67,6 +106,8 @@ func main() {
 		}
 	}
 
-	app := app.NewApp(db, cfg)
-	cmd.Execute(app)
+	appInstance := app.NewAppWithSync(db, syncDB, cfg)
+	appInstance.DataDir = dataDir
+	appInstance.DBPath = dbPath
+	cmd.Execute(appInstance)
 }

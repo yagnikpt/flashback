@@ -54,6 +54,19 @@ func (m Model) IsCapturingInput() bool {
 	return m.list.FilterState() == list.Filtering || m.confirmDelete
 }
 
+// IsViewingDetail reports whether a note detail pane or view is currently focused.
+func (m Model) IsViewingDetail() bool {
+	return m.showingNote || (m.isSplit() && m.detailFocused)
+}
+
+// RefreshCmd reloads notes from the database.
+func (m Model) RefreshCmd() tea.Cmd {
+	if m.app == nil {
+		return nil
+	}
+	return getAllNotesCmd(m)
+}
+
 type item struct {
 	note models.FlashbackWithMetadata
 	desc string
@@ -352,8 +365,11 @@ func (m Model) renderFooter() string {
 		{Key: "enter", Desc: "details"},
 		{Key: "d", Desc: "delete"},
 		{Key: "/", Desc: "filter"},
-		{Key: "q", Desc: "quit"},
 	}
+	if m.app != nil && m.app.SyncEnabled() {
+		bindings = append(bindings, theme.HelpBinding{Key: "S", Desc: "sync"})
+	}
+	bindings = append(bindings, theme.HelpBinding{Key: "q", Desc: "quit"})
 	if !m.isSplit() {
 		bindings[1].Desc = "view"
 	}

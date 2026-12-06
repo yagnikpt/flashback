@@ -85,3 +85,51 @@ func TestLoadConfigPreservesCustomModels(t *testing.T) {
 		t.Errorf("expected SearchLimit 10, got %d", cfg.SearchLimit)
 	}
 }
+
+func TestConfigTursoEnvOverridesAndAutoSyncDefault(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	tomlContent := "show_help = false\napi_key = \"k\"\nturso_url = \"turso://from-config.turso.io\"\nturso_auth_token = \"tok-config\"\n"
+	if err := os.WriteFile(cfgPath, []byte(tomlContent), 0644); err != nil {
+		t.Fatalf("WriteFile failed: %v", err)
+	}
+
+	cfg, err := LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadConfig failed: %v", err)
+	}
+	if !cfg.AutoSync {
+		t.Errorf("expected AutoSync true by default when omitted")
+	}
+
+	url, tok := cfg.EffectiveTursoConfig()
+	if url != "turso://from-config.turso.io" || tok != "tok-config" {
+		t.Fatalf("unexpected config turso settings: url=%q tok=%q", url, tok)
+	}
+	if !cfg.SyncEnabled() {
+		t.Errorf("expected SyncEnabled true")
+	}
+
+	t.Setenv("TURSO_DATABASE_URL", "libsql://from-env.turso.io")
+	t.Setenv("TURSO_AUTH_TOKEN", "tok-env")
+
+	url, tok = cfg.EffectiveTursoConfig()
+	if url != "libsql://from-env.turso.io" || tok != "tok-env" {
+		t.Fatalf("expected env vars to override config, got url=%q tok=%q", url, tok)
+	}
+}
+
+func TestConfigAutoSyncDisabledPersisted(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.toml")
+	tomlContent := "api_key = \"k\"\nauto_sync = false\n"
+	if err := os.WriteFile(cfgPath, []byte(tomlContent), 0644); err != nil {
+		t.Fatalf("WriteFile failed: %v", err)
+	}
+
+	cfg, err := LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadConfig failed: %v", err)
+	}
+	if cfg.AutoSync {
+		t.Errorf("expected AutoSync false when explicitly disabled")
+	}
+}

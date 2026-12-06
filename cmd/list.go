@@ -21,6 +21,8 @@ This command displays a compact list of all notes with their IDs and Content.`,
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
+			_, _ = app.AutoPull(ctx)
+
 			flashbacks, err := app.GetAllNotes(ctx)
 			if err != nil {
 				fmt.Println("Error retrieving notes:", err)

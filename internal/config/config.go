@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
@@ -11,6 +12,7 @@ const (
 	DefaultEmbeddingModel      = "gemini-embedding-2"
 	DefaultSimilarityThreshold = 0.35
 	DefaultSearchLimit         = 20
+	DefaultAutoSync            = true
 )
 
 type Config struct {
@@ -20,6 +22,9 @@ type Config struct {
 	EmbeddingModel      string  `toml:"embedding_model"`
 	SimilarityThreshold float64 `toml:"similarity_threshold"`
 	SearchLimit         int     `toml:"search_limit"`
+	TursoURL            string  `toml:"turso_url"`
+	TursoAuthToken      string  `toml:"turso_auth_token"`
+	AutoSync            bool    `toml:"auto_sync"`
 }
 
 func DefaultConfig() Config {
@@ -30,7 +35,28 @@ func DefaultConfig() Config {
 		EmbeddingModel:      DefaultEmbeddingModel,
 		SimilarityThreshold: DefaultSimilarityThreshold,
 		SearchLimit:         DefaultSearchLimit,
+		AutoSync:            DefaultAutoSync,
 	}
+}
+
+// EffectiveTursoConfig returns the Turso database URL and auth token, giving
+// precedence to TURSO_DATABASE_URL and TURSO_AUTH_TOKEN environment variables.
+func (c Config) EffectiveTursoConfig() (url string, authToken string) {
+	url = strings.TrimSpace(c.TursoURL)
+	if envURL := strings.TrimSpace(os.Getenv("TURSO_DATABASE_URL")); envURL != "" {
+		url = envURL
+	}
+	authToken = strings.TrimSpace(c.TursoAuthToken)
+	if envToken := strings.TrimSpace(os.Getenv("TURSO_AUTH_TOKEN")); envToken != "" {
+		authToken = envToken
+	}
+	return url, authToken
+}
+
+// SyncEnabled reports whether a Turso remote URL is configured.
+func (c Config) SyncEnabled() bool {
+	url, _ := c.EffectiveTursoConfig()
+	return url != ""
 }
 
 func LoadConfig(filePath string) (Config, error) {

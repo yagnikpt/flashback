@@ -24,6 +24,7 @@ Examples:
 		Run: func(cmd *cobra.Command, args []string) {
 			if len(args) == 0 {
 				fmt.Println("Please provide the ID of the note to remove.")
+				return
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -32,6 +33,10 @@ Examples:
 			err := app.DeleteNoteByID(ctx, noteID)
 			if err != nil {
 				fmt.Println("Error removing note:", err)
+				return
+			}
+			if pushErr := app.AutoPush(ctx); pushErr != nil {
+				fmt.Printf("Note removed locally (sync push failed: %v)\n", pushErr)
 				return
 			}
 			fmt.Println("Note removed successfully.")

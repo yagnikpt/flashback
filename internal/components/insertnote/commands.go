@@ -17,6 +17,7 @@ type heightMsg int
 type addNoteMsg struct {
 	success bool
 	err     error
+	syncErr error
 }
 
 func addNoteCmd(m Model, content string) tea.Cmd {
@@ -73,9 +74,15 @@ func addNoteCmd(m Model, content string) tea.Cmd {
 				err:     err,
 			}
 		}
+		var syncErr error
+		if m.app.AutoSyncEnabled() {
+			m.statusChan <- "Syncing to Turso..."
+			syncErr = m.app.AutoPush(ctx)
+		}
 		return addNoteMsg{
 			success: true,
 			err:     nil,
+			syncErr: syncErr,
 		}
 	}
 }

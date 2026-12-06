@@ -85,6 +85,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !res.success {
 			m.isError = true
 			m.feedbackMsg = res.err.Error()
+		} else if res.syncErr != nil {
+			m.isError = false
+			m.feedbackMsg = "Note saved locally (sync offline)."
 		} else {
 			m.isError = false
 			m.feedbackMsg = "Note saved."
